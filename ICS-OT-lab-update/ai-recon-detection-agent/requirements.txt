@@ -1,0 +1,5 @@
+# Core recon (read-only Modbus). nmap is a system package, install via apt.
+pymodbus>=3.6
+
+# Only needed if you use --provider anthropic
+anthropic>=0.40

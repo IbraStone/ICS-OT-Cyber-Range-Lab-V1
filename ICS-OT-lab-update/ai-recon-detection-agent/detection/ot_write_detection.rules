@@ -1,0 +1,50 @@
+# =====================================================================
+# OT controller-write detection rules (DEFENSIVE / blue-team)
+# Suricata / Snort-compatible. Catch attempts to WRITE to a controller.
+#
+# Mapped to MITRE ATT&CK for ICS:
+#   T0855  Unauthorized Command Message   (Modbus write function codes)
+#   T0831  Manipulation of Control        (CIP write services)
+#
+# Deploy against a SPAN/mirror of the OT segment (or the Kali tap). These
+# rules only OBSERVE traffic. They do not generate any.
+#
+# Suggested vars in suricata.yaml:
+#   OT_ASSETS:  "[192.168.169.70,192.168.169.71]"   # your controllers
+#   OT_CLIENTS: "any"
+# SID range 1000000+ is local/user space.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# MODBUS/TCP writes (port 502). Function code is at payload offset 7
+# (MBAP header is bytes 0-6; protocol id at bytes 2-3 is always 0x0000).
+# Raw-content rules below work on any Suricata/Snort, no app-layer parser.
+# ---------------------------------------------------------------------
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 502 (msg:"OT WRITE Modbus FC5 Write Single Coil (ATT&CK T0855)"; flow:to_server,established; content:"|00 00|"; offset:2; depth:2; content:"|05|"; offset:7; depth:1; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0855/; sid:1000055; rev:1;)
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 502 (msg:"OT WRITE Modbus FC6 Write Single Register (ATT&CK T0855)"; flow:to_server,established; content:"|00 00|"; offset:2; depth:2; content:"|06|"; offset:7; depth:1; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0855/; sid:1000056; rev:1;)
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 502 (msg:"OT WRITE Modbus FC15 Write Multiple Coils (ATT&CK T0855)"; flow:to_server,established; content:"|00 00|"; offset:2; depth:2; content:"|0f|"; offset:7; depth:1; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0855/; sid:1000057; rev:1;)
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 502 (msg:"OT WRITE Modbus FC16 Write Multiple Registers (ATT&CK T0855)"; flow:to_server,established; content:"|00 00|"; offset:2; depth:2; content:"|10|"; offset:7; depth:1; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0855/; sid:1000058; rev:1;)
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 502 (msg:"OT WRITE Modbus FC22 Mask Write Register (ATT&CK T0855)"; flow:to_server,established; content:"|00 00|"; offset:2; depth:2; content:"|16|"; offset:7; depth:1; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0855/; sid:1000059; rev:1;)
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 502 (msg:"OT WRITE Modbus FC23 Read/Write Multiple Registers (ATT&CK T0855)"; flow:to_server,established; content:"|00 00|"; offset:2; depth:2; content:"|17|"; offset:7; depth:1; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0855/; sid:1000060; rev:1;)
+
+# App-layer version (cleaner; needs 'modbus' enabled under app-layer.protocols
+# in suricata.yaml). Uncomment to use instead of the raw-content rules above.
+#alert modbus $OT_CLIENTS any -> $OT_ASSETS any (msg:"OT WRITE Modbus write function (ATT&CK T0855)"; modbus: function 5; sid:1000061; rev:1;)
+#alert modbus $OT_CLIENTS any -> $OT_ASSETS any (msg:"OT WRITE Modbus write function (ATT&CK T0855)"; modbus: function 6; sid:1000062; rev:1;)
+#alert modbus $OT_CLIENTS any -> $OT_ASSETS any (msg:"OT WRITE Modbus write function (ATT&CK T0855)"; modbus: function 15; sid:1000063; rev:1;)
+#alert modbus $OT_CLIENTS any -> $OT_ASSETS any (msg:"OT WRITE Modbus write function (ATT&CK T0855)"; modbus: function 16; sid:1000064; rev:1;)
+
+# ---------------------------------------------------------------------
+# ETHERNET/IP (CIP) writes (port 44818). Flags the CIP write services
+# inside ENIP SendRRData/SendUnitData:
+#   0x10 Set_Attribute_Single, 0x4D Write Tag, 0x53 Write Tag Fragmented.
+# Content position varies with the CPF layout, so these are heuristic
+# (match the service byte within the ENIP data). Prefer the app-layer
+# version below where your Suricata build supports the enip/cip parser.
+# ---------------------------------------------------------------------
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 44818 (msg:"OT WRITE EtherNet/IP CIP Write Tag (0x4D) (ATT&CK T0831)"; flow:to_server,established; content:"|6f 00|"; offset:0; depth:2; content:"|4d|"; distance:0; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0831/; sid:1000075; rev:1;)
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 44818 (msg:"OT WRITE EtherNet/IP CIP Write Tag Fragmented (0x53) (ATT&CK T0831)"; flow:to_server,established; content:"|6f 00|"; offset:0; depth:2; content:"|53|"; distance:0; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0831/; sid:1000076; rev:1;)
+alert tcp $OT_CLIENTS any -> $OT_ASSETS 44818 (msg:"OT WRITE EtherNet/IP CIP Set_Attribute_Single (0x10) (ATT&CK T0831)"; flow:to_server,established; content:"|6f 00|"; offset:0; depth:2; content:"|10|"; distance:0; classtype:attempted-admin; reference:url,attack.mitre.org/techniques/T0831/; sid:1000077; rev:1;)
+
+# App-layer version (needs enip/cip app-layer support in your Suricata build):
+#alert cip $OT_CLIENTS any -> $OT_ASSETS any (msg:"OT WRITE CIP write service (ATT&CK T0831)"; cip.service: 77; sid:1000078; rev:1;)   # 0x4D Write Tag
